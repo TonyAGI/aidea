@@ -446,19 +446,6 @@ const Agent = () => {
             </div>
           </div>
         </div>
-
-        <div className={`sidebar-footer shrink-0 border-t border-white/[0.06] p-3 transition-opacity duration-200 ${isSidebarMinimized ? 'pointer-events-none opacity-0' : 'opacity-100'}`}>
-          <button className="login-button flex w-full items-center gap-3 rounded-xl border border-white/[0.07] bg-white/[0.025] px-3.5 py-3 text-sm text-slate-300 transition hover:border-white/[0.12] hover:bg-white/[0.06] hover:text-white" type="button">
-            <svg className="user-icon h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none">
-              <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2" />
-              <path d="M6 21V19C6 16.7909 7.79086 15 10 15H14C16.2091 15 18 16.7909 18 19V21" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-            </svg>
-            <span>Log In</span>
-            <svg className="chevron-down ml-auto h-4 w-4 opacity-60" viewBox="0 0 24 24" fill="none">
-              <path d="M6 9L12 15L18 9" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </div>
       </aside>
 
       {/* Main Content Area */}

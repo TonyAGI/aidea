@@ -7,7 +7,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const version = process.env.RELEASE_VERSION || 'v4.00';
+const version = process.env.RELEASE_VERSION || 'v4.01';
 const releaseDir = path.join(root, 'release');
 const zipPath = path.join(releaseDir, `ai-dea-${version}.zip`);
 
@@ -23,6 +23,7 @@ if (fs.existsSync(zipPath)) {
 
 const files = [
   'dist',
+  'docs',
   'server.js',
   'package.json',
   'package-lock.json',

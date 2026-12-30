@@ -27,7 +27,7 @@ jobs:
 
       - name: Create release archive
         run: |
-          VERSION="${{ github.ref_type == 'tag' && github.ref_name || 'v4.00' }}"
+          VERSION="${{ github.ref_type == 'tag' && github.ref_name || 'v4.01' }}"
           RELEASE_VERSION="$VERSION" npm run package
           echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "RELEASE_ZIP=release/ai-dea-${VERSION}.zip" >> "$GITHUB_ENV"

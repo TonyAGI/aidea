@@ -33,7 +33,7 @@ Everything runs on your own machine through the local Vite front-end and Express
 
 ---
 
-## ✨ Features (v4.00 — Official Release 1.0)
+## ✨ Features (v4.01)
 
 ### 💬 AI Chat
 - **OpenRouter-powered chat** through a server-side `/api/chat` proxy.
@@ -74,6 +74,7 @@ Everything runs on your own machine through the local Vite front-end and Express
 - Drawings persist while switching between Chat, Drawing, and Notes views.
 
 ### 🔒 Local-first & private by design
+- **No login or cloud account:** the sidebar has no sign-in screen; AIDEA is built for local use on your own machine.
 - Your OpenRouter API key stays in the local `.env` file and is only used by `server.js`; it is never bundled into the browser app.
 - Chat history, notes, drawings, and the selected project path are stored in your browser's `localStorage`.
 - AIDEA binds the backend API to `127.0.0.1` and is intended for local use on your own machine.
@@ -93,7 +94,7 @@ Everything runs on your own machine through the local Vite front-end and Express
 
 If you just want to use AIDEA on your computer without cloning the repository or opening an IDE:
 
-1. Download the latest **`ai-dea-v4.00.zip`** from [GitHub Releases](https://github.com/TonyAGI/aidea/releases/latest).
+1. Download the latest **`ai-dea-v4.01.zip`** from [GitHub Releases](https://github.com/TonyAGI/aidea/releases/latest).
 2. Extract the ZIP file anywhere you like.
 3. Install [Node.js 24 or higher](https://nodejs.org/).
 4. Open a terminal in the extracted folder and run:
@@ -160,7 +161,7 @@ The release package includes the prebuilt interface (`dist/`) and the local API 
    npm run build
    npm run package
    ```
-   `npm run package` builds the app and creates `release/ai-dea-v4.00.zip`. Use `npm run dev:web` or `npm run dev:server` if you want to run one side separately.
+   `npm run package` builds the app and creates `release/ai-dea-v4.01.zip`. Use `npm run dev:web` or `npm run dev:server` if you want to run one side separately.
 
 ---
 
@@ -249,7 +250,7 @@ ai-dea/
 │   ├── node.js.yml          # CI build on pushes and pull requests
 │   └── release.yml          # Builds and attaches the release ZIP to GitHub Releases on version tags
 ├── docs/
-│   └── screenshots/         # README screenshots for the v4.00 workspace and features
+│   └── screenshots/         # README screenshots for the v4.01 workspace and features
 ├── server.js                # Express API, folder picker API, OpenRouter proxy, MCP integration, built UI serving
 ├── public/                  # Static assets
 ├── legacy-site/             # Older site files (kept for reference)
@@ -280,6 +281,10 @@ ai-dea/
 ---
 
 ## 🔄 Version History
+
+- **v4.01** — **Local-only sidebar cleanup**
+  - **Removed**: The unused **Log In** button from the sidebar footer. AIDEA is local-first and does not use cloud accounts or sign-in.
+  - **Docs**: Refreshed README screenshots to match the local-only sidebar and updated release package naming to `ai-dea-v4.01.zip`.
 
 - **v4.00 — Official Release (1.0)**
   - **New**: Modern floating chat outline rail integrated into the chat window for quick access (1–4 lines, hover to expand a scrollable question list, click to jump).
