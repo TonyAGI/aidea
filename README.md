@@ -13,6 +13,26 @@ Everything runs on your own machine through the local Vite front-end and Express
 
 ---
 
+## 📸 Screenshots
+
+### Chat, reasoning window, and local projects
+
+![AIDEA workspace showing the AI Response chat view with the expandable reasoning window above an assistant reply](docs/screenshots/chat-reasoning.png)
+
+*One dark workspace: chat on the left, the expandable reasoning/activity window above each answer, and the selected local project folder shown in the sidebar and composer.*
+
+| Floating chat outline | Local project picker (MCP) |
+| --- | --- |
+| ![Floating chat outline expanded to show a scrollable list of user questions](docs/screenshots/chat-outline.png) | ![Choose project folder dialog browsing the local ai-dea folder](docs/screenshots/project-picker.png) |
+| **Quick navigation:** the rail stays as 1–4 lines; hover, focus, or tap it to open the scrollable question list, then click to jump. | **Local project access:** browse folders in the picker and attach one for read-only MCP filesystem tools. |
+
+| Notes + AI Response | Drawing canvas |
+| --- | --- |
+| ![Notes view with saved notes on the left and the AI Response panel with session picker and editor on the right](docs/screenshots/notes-ai-response.png) | ![Drawing view with pen, pencil, brush, eraser, color, size, Clear and Save controls](docs/screenshots/drawing.png) |
+| **Notes that work with chat:** pick a saved session, read its AI response, edit or copy it, and send it straight to Notes. | **Sketch ideas quickly:** draw with pen, pencil, brush, or eraser, then export a PNG or clear the canvas. |
+
+---
+
 ## ✨ Features (v4.00 — Official Release 1.0)
 
 ### 💬 AI Chat
@@ -228,6 +248,8 @@ ai-dea/
 ├── .github/workflows/
 │   ├── node.js.yml          # CI build on pushes and pull requests
 │   └── release.yml          # Builds and attaches the release ZIP to GitHub Releases on version tags
+├── docs/
+│   └── screenshots/         # README screenshots for the v4.00 workspace and features
 ├── server.js                # Express API, folder picker API, OpenRouter proxy, MCP integration, built UI serving
 ├── public/                  # Static assets
 ├── legacy-site/             # Older site files (kept for reference)
@@ -263,7 +285,7 @@ ai-dea/
   - **New**: Modern floating chat outline rail integrated into the chat window for quick access (1–4 lines, hover to expand a scrollable question list, click to jump).
   - **New**: Expandable reasoning/activity window above assistant responses with Thinking, Searched the web, Actions (Request/Response), and Code changes sections.
   - **New**: Backend collects reasoning and tool-call activity across rounds and persists it with chat history.
-  - **New**: Expanded local-first README, usage guide, troubleshooting, and updated MIT license.
+  - **New**: Expanded local-first README with workspace screenshots, usage guide, troubleshooting, and updated MIT license.
   - **New**: Easy-download release package (`ai-dea-v4.00.zip`) with a single-server `npm start` mode and GitHub Releases workflow.
   - **Release**: First official stable release of AIDEA.
 
