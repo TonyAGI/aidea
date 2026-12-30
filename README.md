@@ -73,7 +73,7 @@ Everything runs on your own machine through the local Vite front-end and Express
 
 If you just want to use AIDEA on your computer without cloning the repository or opening an IDE:
 
-1. Download the latest **`ai-dea-v4.00.zip`** from [GitHub Releases](https://github.com/TonyAGI/ai-dea/releases/latest).
+1. Download the latest **`ai-dea-v4.00.zip`** from [GitHub Releases](https://github.com/TonyAGI/aidea/releases/latest).
 2. Extract the ZIP file anywhere you like.
 3. Install [Node.js 24 or higher](https://nodejs.org/).
 4. Open a terminal in the extracted folder and run:
@@ -98,7 +98,7 @@ The release package includes the prebuilt interface (`dist/`) and the local API 
 
 1. **Clone the repository**
    ```bash
-   git clone https://github.com/yourusername/ai-dea.git
+   git clone https://github.com/TonyAGI/aidea.git
    cd ai-dea
    ```
 
