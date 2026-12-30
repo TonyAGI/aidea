@@ -1,0 +1,52 @@
+name: Build Release Package
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use Node.js 24.x
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: 'npm'
+
+      - run: npm ci
+      - run: npm run lint
+
+      - name: Create release archive
+        run: |
+          VERSION="${{ github.ref_type == 'tag' && github.ref_name || 'v4.00' }}"
+          RELEASE_VERSION="$VERSION" npm run package
+          echo "RELEASE_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "RELEASE_ZIP=release/ai-dea-${VERSION}.zip" >> "$GITHUB_ENV"
+
+      - name: Upload archive artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai-dea-release-package
+          path: ${{ env.RELEASE_ZIP }}
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$RELEASE_VERSION" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_VERSION" "$RELEASE_ZIP" --clobber
+          else
+            gh release create "$RELEASE_VERSION" "$RELEASE_ZIP" \
+              --title "AIDEA $RELEASE_VERSION" \
+              --generate-notes
+          fi

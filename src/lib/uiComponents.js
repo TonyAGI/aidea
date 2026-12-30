@@ -35,8 +35,11 @@ class UIComponents {
     this.setupEventListeners();
     this.setupDrawingTools();
     this.setupReasoningPanel();
+    this.setupNotesAI();
+    this.setupChatOutline();
     this.renderNotes();
     this.showView('ai'); // Start with AI view
+    this.updateChatOutline();
   }
 
   // Setup drawing canvas
@@ -227,12 +230,8 @@ class UIComponents {
     // Show selected view with appropriate display type
     const targetView = document.getElementById(`${view}-view`);
     if (targetView) {
-      // AI view needs flex, others can use block
-      if (view === 'ai') {
-        targetView.style.setProperty('display', 'flex', 'important');
-      } else {
-        targetView.style.setProperty('display', 'block', 'important');
-      }
+      // All view containers are flex-column shells
+      targetView.style.setProperty('display', 'flex', 'important');
     }
 
     // Update menu buttons (old style)
@@ -245,7 +244,7 @@ class UIComponents {
       activeButton.classList.add('active');
     }
 
-    // Update view switcher buttons (new KIMI style)
+    // Update view switcher buttons (current UI)
     document.querySelectorAll('.view-switch-button').forEach(button => {
       button.classList.remove('active');
     });
@@ -266,44 +265,456 @@ class UIComponents {
 
     // Load existing AI responses if switching to notes view
     if (view === 'notes') {
+      this.renderNotes();
       this.loadExistingAIResponses();
+    }
+
+    if (view === 'ai') {
+      this.updateChatOutline();
+      this.updateActiveOutlineItem();
+    }
+  }
+
+  // Modern floating outline integrated on the right edge of the chat for quick navigation.
+  // The rail stays as 1-4 lines; hovering/focusing/tapping expands the full
+  // scrollable list of user questions.
+  setupChatOutline() {
+    const messagesContainer = document.querySelector('.user-messages');
+    const outline = document.querySelector('.chat-outline');
+    const rail = outline?.querySelector('.chat-outline-rail') || null;
+    const outlineList = outline?.querySelector('.chat-outline-list') || null;
+
+    if (rail && !rail.dataset.bound) {
+      rail.dataset.bound = 'true';
+      rail.addEventListener('click', (event) => {
+        const line = event.target.closest('[data-outline-target]');
+        if (!line) {
+          // Tapping the padding toggles the list for touch devices.
+          outline.classList.toggle('open');
+          return;
+        }
+        this.scrollToUserMessage(Number(line.dataset.outlineTarget));
+        if (window.matchMedia?.('(hover: none)').matches) {
+          outline.classList.add('open');
+        }
+      });
+    }
+
+    if (outlineList && !outlineList.dataset.bound) {
+      outlineList.dataset.bound = 'true';
+      outlineList.addEventListener('click', (event) => {
+        const item = event.target.closest('[data-outline-index]');
+        if (!item) return;
+        this.scrollToUserMessage(Number(item.dataset.outlineIndex));
+        item.blur();
+      });
+    }
+
+    if (outline && !outline.dataset.bound) {
+      outline.dataset.bound = 'true';
+      outline.addEventListener('mouseenter', () => this.scrollOutlineActiveIntoView());
+      outline.addEventListener('focusin', () => this.scrollOutlineActiveIntoView());
+      document.addEventListener('click', (event) => {
+        if (!outline.contains(event.target)) outline.classList.remove('open');
+      });
+    }
+
+    if (messagesContainer && !messagesContainer.dataset.outlineBound) {
+      messagesContainer.dataset.outlineBound = 'true';
+      messagesContainer.addEventListener('scroll', () => {
+        this.updateActiveOutlineItem();
+      }, { passive: true });
+    }
+
+    if (messagesContainer && !this.outlineObserver) {
+      this.outlineObserver = new MutationObserver(() => {
+        this.updateChatOutline();
+      });
+      this.outlineObserver.observe(messagesContainer, { childList: true });
+    }
+  }
+
+  updateChatOutline() {
+    const outline = document.querySelector('.chat-outline');
+    const rail = outline?.querySelector('.chat-outline-rail');
+    const outlineList = outline?.querySelector('.chat-outline-list');
+    const messagesContainer = document.querySelector('.user-messages');
+    if (!outline || !rail || !outlineList || !messagesContainer) return;
+
+    const userMessages = Array.from(messagesContainer.querySelectorAll('.user-message'));
+    const isEmpty = userMessages.length === 0;
+    outline.classList.toggle('is-empty', isEmpty);
+
+    if (isEmpty) {
+      rail.innerHTML = '';
+      outlineList.innerHTML = '';
+      outline.classList.remove('open');
+      return;
+    }
+
+    // Collapse the rail to 1-4 lines depending on conversation length. Each
+    // line represents a slice of the chat so active scroll position maps cleanly.
+    const lineCount = Math.min(userMessages.length, 4);
+    rail.innerHTML = Array.from({ length: lineCount }, (_, lineIndex) => {
+      const targetIndex = Math.floor((lineIndex / lineCount) * userMessages.length);
+      return `<button type="button" class="chat-outline-line" data-outline-line="${lineIndex}" data-outline-target="${targetIndex}" aria-label="Jump to message ${targetIndex + 1}"></button>`;
+    }).join('');
+
+    outlineList.innerHTML = userMessages.map((message, index) => {
+      message.dataset.outlineIndex = String(index);
+      const paragraph = message.querySelector('p');
+      let text = (paragraph?.textContent || message.textContent || '').replace(/\s+/g, ' ').trim();
+      if (!text) {
+        const image = message.querySelector('img');
+        const pdf = message.querySelector('.pdf-info');
+        text = image ? 'Image attachment' : pdf ? pdf.textContent.trim() : 'Message';
+      }
+      const label = this.escapeHtml(text);
+      const attrLabel = label.replace(/"/g, '&quot;');
+      return `
+        <button type="button" class="chat-outline-item" data-outline-index="${index}" title="${attrLabel}">
+          <span class="chat-outline-text">${label}</span>
+          <span class="chat-outline-dash" aria-hidden="true"></span>
+        </button>
+      `;
+    }).join('');
+
+    this.updateActiveOutlineItem();
+  }
+
+  updateActiveOutlineItem() {
+    const messagesContainer = document.querySelector('.user-messages');
+    const outline = document.querySelector('.chat-outline');
+    if (!messagesContainer || !outline) return;
+
+    const userMessages = Array.from(messagesContainer.querySelectorAll('.user-message'));
+    if (userMessages.length === 0) return;
+
+    const containerTop = messagesContainer.getBoundingClientRect().top;
+    let activeIndex = 0;
+    userMessages.forEach((message, index) => {
+      if (message.getBoundingClientRect().top <= containerTop + 120) {
+        activeIndex = index;
+      }
+    });
+
+    if (messagesContainer.scrollTop + messagesContainer.clientHeight >= messagesContainer.scrollHeight - 8) {
+      activeIndex = userMessages.length - 1;
+    }
+
+    this.setOutlineActiveState(activeIndex, userMessages.length);
+  }
+
+  // Keep list items and the collapsed rail lines in sync with the active question.
+  setOutlineActiveState(activeIndex, total) {
+    const outline = document.querySelector('.chat-outline');
+    if (!outline) return;
+
+    outline.querySelectorAll('.chat-outline-item').forEach((item, index) => {
+      item.classList.toggle('active', index === activeIndex);
+    });
+
+    const lines = Array.from(outline.querySelectorAll('.chat-outline-line'));
+    lines.forEach((line, lineIndex) => {
+      const bandStart = Math.floor((lineIndex / lines.length) * total);
+      const bandEnd = lineIndex === lines.length - 1
+        ? total
+        : Math.floor(((lineIndex + 1) / lines.length) * total);
+      line.classList.toggle('active', activeIndex >= bandStart && activeIndex < bandEnd);
+    });
+  }
+
+  // Scroll the hover popover so the active question is visible without moving the chat.
+  scrollOutlineActiveIntoView() {
+    const popover = document.querySelector('.chat-outline-popover');
+    const activeItem = popover?.querySelector('.chat-outline-item.active');
+    if (!popover || !activeItem) return;
+
+    const popoverRect = popover.getBoundingClientRect();
+    const itemRect = activeItem.getBoundingClientRect();
+    const padding = 8;
+    if (itemRect.top < popoverRect.top + padding) {
+      popover.scrollTop -= (popoverRect.top + padding - itemRect.top);
+    } else if (itemRect.bottom > popoverRect.bottom - padding) {
+      popover.scrollTop += (itemRect.bottom - (popoverRect.bottom - padding));
+    }
+  }
+
+  scrollToUserMessage(index) {
+    const messagesContainer = document.querySelector('.user-messages');
+    if (!messagesContainer) return;
+
+    const userMessages = messagesContainer.querySelectorAll('.user-message');
+    const target = userMessages[index];
+    if (!target) return;
+
+    const targetTop = target.getBoundingClientRect().top
+      - messagesContainer.getBoundingClientRect().top
+      + messagesContainer.scrollTop
+      - 16;
+
+    messagesContainer.scrollTo({
+      top: Math.max(targetTop, 0),
+      behavior: 'smooth'
+    });
+
+    this.setOutlineActiveState(index, userMessages.length);
+    document.querySelector('.chat-outline')?.classList.remove('open');
+
+    target.classList.add('outline-target');
+    setTimeout(() => target.classList.remove('outline-target'), 1200);
+  }
+
+  // Group flat chat history into conversation sessions
+  groupChatHistory(messages) {
+    const convos = [];
+    let currentConvo = null;
+
+    messages.forEach((msg, idx) => {
+      const isNewUserTurn = msg.role === 'user' && (
+        !currentConvo ||
+        (currentConvo.messages.length > 0 && currentConvo.messages[currentConvo.messages.length - 1].role === 'assistant')
+      );
+
+      if (isNewUserTurn) {
+        if (currentConvo) convos.push(currentConvo);
+        currentConvo = {
+          id: `conv_${idx}`,
+          title: msg.text?.substring(0, 50) || 'Untitled Chat',
+          timestamp: msg.timestamp || new Date().toLocaleString(),
+          messages: [msg]
+        };
+      } else if (currentConvo) {
+        currentConvo.messages.push(msg);
+        if (msg.role === 'assistant' && currentConvo.title === 'Untitled Chat') {
+          currentConvo.title = currentConvo.messages[0].text?.substring(0, 50) || 'Untitled Chat';
+        }
+      }
+    });
+
+    if (currentConvo) convos.push(currentConvo);
+    return convos;
+  }
+
+  // Wire up session picker, response actions, and draft editor in Notes > AI Response
+  setupNotesAI() {
+    const sessionSelect = document.querySelector('.ai-session-select');
+    if (sessionSelect && !sessionSelect.dataset.bound) {
+      sessionSelect.dataset.bound = 'true';
+      sessionSelect.addEventListener('change', (e) => {
+        this.loadExistingAIResponses(e.target.value);
+      });
+    }
+
+    const aiNotesContent = document.querySelector('.ai-notes-content');
+    if (aiNotesContent && !aiNotesContent.dataset.bound) {
+      aiNotesContent.dataset.bound = 'true';
+      aiNotesContent.addEventListener('click', (e) => {
+        const button = e.target.closest('[data-ai-action]');
+        if (!button) return;
+        const index = Number(button.dataset.responseIndex);
+        const response = this.currentAIResponses?.[index];
+        if (!response) return;
+        const action = button.dataset.aiAction;
+
+        if (action === 'copy') {
+          this.copyText(response.text).then(() => {
+            this.flashButtonLabel(button, 'Copied');
+            this.showAIToast('Response copied to clipboard');
+          });
+        } else if (action === 'edit') {
+          const textarea = document.querySelector('.ai-notes-textarea');
+          if (textarea) {
+            textarea.value = response.text || '';
+            this.saveAINotesDraft(textarea.value);
+            textarea.focus();
+            this.showAIToast('Loaded response into the editor');
+          }
+        } else if (action === 'save') {
+          const saved = window.storageService.addNote({
+            text: response.text || '',
+            imageUrl: null,
+            timestamp: Date.now()
+          });
+          if (saved) {
+            this.renderNotes();
+            this.flashButtonLabel(button, 'Saved');
+            this.showAIToast('Saved response to Notes');
+          }
+        }
+      });
+    }
+
+    const textarea = document.querySelector('.ai-notes-textarea');
+    if (textarea && !textarea.dataset.bound) {
+      textarea.dataset.bound = 'true';
+      try {
+        const draft = localStorage.getItem('aiNotesDraft');
+        if (draft) textarea.value = draft;
+      } catch (error) {
+        console.error('Error loading AI notes draft:', error);
+      }
+      textarea.addEventListener('input', () => this.saveAINotesDraft(textarea.value));
+    }
+
+    const copyDraftButton = document.querySelector('.copy-ai-note-btn');
+    if (copyDraftButton && !copyDraftButton.dataset.bound) {
+      copyDraftButton.dataset.bound = 'true';
+      copyDraftButton.addEventListener('click', () => {
+        const value = textarea?.value || '';
+        if (!value.trim()) {
+          this.showAIToast('Nothing to copy yet');
+          return;
+        }
+        this.copyText(value).then(() => {
+          this.showAIToast('Copied editor text');
+        });
+      });
+    }
+
+    const saveDraftButton = document.querySelector('.save-ai-note-btn');
+    if (saveDraftButton && !saveDraftButton.dataset.bound) {
+      saveDraftButton.dataset.bound = 'true';
+      saveDraftButton.addEventListener('click', () => {
+        const value = textarea?.value.trim() || '';
+        if (!value) {
+          this.showAIToast('Type a note first');
+          return;
+        }
+        if (window.storageService.addNote({ text: value, imageUrl: null, timestamp: Date.now() })) {
+          this.renderNotes();
+          this.showAIToast('Saved to Notes');
+        }
+      });
+    }
+  }
+
+  saveAINotesDraft(value) {
+    try {
+      localStorage.setItem('aiNotesDraft', value);
+    } catch (error) {
+      console.error('Error saving AI notes draft:', error);
+    }
+  }
+
+  showAIToast(message) {
+    const toast = document.querySelector('.ai-notes-toast');
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add('text-slate-200');
+    clearTimeout(this.aiToastTimer);
+    this.aiToastTimer = setTimeout(() => {
+      toast.textContent = '';
+      toast.classList.remove('text-slate-200');
+    }, 2200);
+  }
+
+  flashButtonLabel(button, label) {
+    if (!button) return;
+    const original = button.dataset.originalLabel || button.textContent;
+    button.dataset.originalLabel = original;
+    button.textContent = label;
+    setTimeout(() => {
+      button.textContent = original;
+    }, 1500);
+  }
+
+  async copyText(text) {
+    if (!text) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return;
+      }
+      throw new Error('Clipboard API unavailable');
+    } catch {
+      const textArea = document.createElement('textarea');
+      textArea.value = text;
+      textArea.style.position = 'fixed';
+      textArea.style.opacity = '0';
+      document.body.appendChild(textArea);
+      textArea.select();
+      document.execCommand('copy');
+      document.body.removeChild(textArea);
     }
   }
 
   // Load existing AI responses into the notes AI panel
-  loadExistingAIResponses() {
+  loadExistingAIResponses(sessionValue = null) {
     const aiNotesContent = document.querySelector('.ai-notes-content');
     if (!aiNotesContent) return;
 
-    // Clear existing content
-    aiNotesContent.innerHTML = '';
-
-    // Get chat history and filter for AI responses
     const chatHistory = window.storageService.loadChatHistory();
-    const aiResponses = chatHistory.filter(message => message.role === 'assistant');
+    const allResponses = chatHistory.filter((message) => message.role === 'assistant');
+    const sessions = this.groupChatHistory(chatHistory)
+      .map((session) => ({
+        ...session,
+        assistantMessages: session.messages.filter((message) => message.role === 'assistant')
+      }))
+      .filter((session) => session.assistantMessages.length > 0);
 
-    if (aiResponses.length === 0) {
-      aiNotesContent.innerHTML = '<div class="no-responses">No AI responses yet. Start a conversation in the AI Response tab!</div>';
+    const sessionSelect = document.querySelector('.ai-session-select');
+    let selectedSession = sessionValue ?? this.selectedAISession;
+    if (selectedSession !== 'all' && !sessions.some((session) => session.id === selectedSession)) {
+      selectedSession = sessions.length ? sessions[sessions.length - 1].id : 'all';
+    }
+    this.selectedAISession = selectedSession;
+
+    if (sessionSelect) {
+      const options = [
+        `<option value="all">All sessions (${allResponses.length} response${allResponses.length === 1 ? '' : 's'})</option>`,
+        ...sessions.slice().reverse().map((session) => {
+          const count = session.assistantMessages.length;
+          const title = this.escapeHtml(session.title || 'Untitled Chat');
+          const parsedDate = new Date(session.timestamp);
+          const dateLabel = Number.isNaN(parsedDate.getTime())
+            ? (session.timestamp || '')
+            : parsedDate.toLocaleDateString();
+          return `<option value="${session.id}">${title} · ${this.escapeHtml(dateLabel)} (${count})</option>`;
+        })
+      ];
+      sessionSelect.innerHTML = options.join('');
+      sessionSelect.value = selectedSession;
+    }
+
+    const responses = selectedSession === 'all'
+      ? allResponses
+      : (sessions.find((session) => session.id === selectedSession)?.assistantMessages || []);
+    this.currentAIResponses = responses;
+
+    if (responses.length === 0) {
+      aiNotesContent.innerHTML = `
+        <div class="flex h-full flex-col items-center justify-center rounded-xl border border-dashed border-white/[0.08] px-6 py-10 text-center">
+          <div class="mb-3 flex h-10 w-10 items-center justify-center rounded-xl border border-white/[0.07] bg-white/[0.03] text-xs font-semibold text-slate-500">AI</div>
+          <p class="text-sm font-medium text-slate-300">No AI responses yet</p>
+          <p class="mt-1 max-w-xs text-xs leading-5 text-slate-500">Start a conversation in the AI Response view and your replies will appear here.</p>
+        </div>`;
       return;
     }
 
-    // Display each AI response
-    aiResponses.forEach(response => {
-      const responseDiv = document.createElement('div');
-      responseDiv.className = 'ai-response-item';
-      responseDiv.innerHTML = `
-        <div class="ai-response-content">${this.processAIResponse(response.text)}</div>
-        <div class="ai-response-timestamp">${response.timestamp}</div>
-      `;
-      aiNotesContent.appendChild(responseDiv);
-    });
+    const actionButtonClass = 'rounded-lg border border-white/[0.07] bg-white/[0.03] px-2.5 py-1.5 text-[11px] font-medium text-slate-400 transition hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-slate-100';
+    const saveButtonClass = 'rounded-lg border border-white/[0.08] bg-[linear-gradient(180deg,rgba(226,232,240,0.14),rgba(148,163,184,0.06))] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 transition hover:brightness-125';
 
-    // Scroll to bottom to show latest responses
-    aiNotesContent.scrollTop = aiNotesContent.scrollHeight;
+    aiNotesContent.innerHTML = responses.map((response, index) => `
+      <article class="ai-response-item group rounded-xl border border-white/[0.07] bg-white/[0.025] p-4 transition hover:border-white/[0.12] hover:bg-white/[0.04]">
+        <div class="mb-3 flex items-center justify-between gap-3 text-[11px] text-slate-500">
+          <span class="font-medium uppercase tracking-[0.12em] text-slate-500">AI Response</span>
+          <span class="ai-response-timestamp">${this.escapeHtml(response.timestamp || '')}</span>
+        </div>
+        <div class="ai-response-content ai-markdown">${this.processAIResponse(response.text || '')}</div>
+        <div class="mt-4 flex flex-wrap items-center justify-end gap-2 border-t border-white/[0.06] pt-3">
+          <button type="button" class="${actionButtonClass}" data-ai-action="copy" data-response-index="${index}">Copy</button>
+          <button type="button" class="${actionButtonClass}" data-ai-action="edit" data-response-index="${index}">Use in editor</button>
+          <button type="button" class="${saveButtonClass}" data-ai-action="save" data-response-index="${index}">Save to Notes</button>
+        </div>
+      </article>
+    `).join('');
+
+    aiNotesContent.scrollTop = 0;
   }
 
   // Message rendering
-  appendMessage(text, imageUrl, pdfFile, isAI = false, reasoningDetails = null) {
+  appendMessage(text, imageUrl, pdfFile, isAI = false, reasoningDetails = null, activity = null) {
     const messagesContainer = document.querySelector('.user-messages');
     if (!messagesContainer) return;
 
@@ -328,20 +739,48 @@ class UIComponents {
 
     if (text) {
       if (isAI) {
+        // Thinking / activity dropdown sits above the assistant response
+        const activityWindow = this.createReasoningToggle(messageId, reasoningDetails, activity, text);
+        if (activityWindow) {
+          messageDiv.appendChild(activityWindow);
+        }
+
         // For AI messages, create a proper content container with markdown support
         const contentDiv = document.createElement('div');
-        contentDiv.className = 'message-content';
+        contentDiv.className = 'message-content ai-markdown';
         contentDiv.innerHTML = this.processAIResponse(text);
         messageDiv.appendChild(contentDiv);
 
-        // Add reasoning toggle button if reasoning details exist
-        if (reasoningDetails) {
-          const reasoningToggle = this.createReasoningToggle(messageId, reasoningDetails);
-          messageDiv.appendChild(reasoningToggle);
-        }
+        // Copy and save-to-notes actions for the whole response
+        const actions = document.createElement('div');
+        actions.className = 'message-actions mt-2.5 flex items-center justify-end gap-2';
+        const actionButtonClass = 'rounded-lg border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-[11px] font-medium text-slate-400 transition hover:border-white/[0.14] hover:bg-white/[0.07] hover:text-slate-100';
 
-        // Also mirror to notes AI response panel
-        this.mirrorToNotesAI(text);
+        const copyButton = document.createElement('button');
+        copyButton.type = 'button';
+        copyButton.className = actionButtonClass;
+        copyButton.textContent = 'Copy';
+        copyButton.addEventListener('click', () => {
+          this.copyText(text).then(() => this.flashButtonLabel(copyButton, 'Copied'));
+        });
+
+        const saveButton = document.createElement('button');
+        saveButton.type = 'button';
+        saveButton.className = actionButtonClass;
+        saveButton.textContent = 'Save to Notes';
+        saveButton.addEventListener('click', () => {
+          if (window.storageService.addNote({ text, imageUrl: null, timestamp: Date.now() })) {
+            this.renderNotes();
+            this.flashButtonLabel(saveButton, 'Saved');
+          }
+        });
+
+        actions.appendChild(copyButton);
+        actions.appendChild(saveButton);
+        messageDiv.appendChild(actions);
+
+        // Also mirror to notes AI response panel if it is currently visible
+        this.mirrorToNotesAI();
       } else {
         const p = document.createElement('p');
         p.textContent = text;
@@ -350,66 +789,488 @@ class UIComponents {
     }
 
     messagesContainer.appendChild(messageDiv);
+    this.updateChatOutline();
     // Smooth scroll to bottom with a small delay to ensure DOM is updated
     setTimeout(() => {
       messagesContainer.scrollTo({
         top: messagesContainer.scrollHeight,
         behavior: 'smooth'
       });
+      this.updateActiveOutlineItem();
     }, 50);
   }
 
-  // Create reasoning toggle button for individual messages
-  createReasoningToggle(messageId, reasoningDetails) {
+  // Build the structured thinking / activity model shown above an AI answer
+  buildActivityModel(reasoningDetails, activity, responseText = '') {
+    const safeActivity = activity && typeof activity === 'object' ? activity : {};
+    const thinkingParts = [];
+    const seenParts = new Set();
+
+    const addThoughtText = (value) => {
+      this.splitThoughtParts(value).forEach((part) => {
+        const key = part.toLowerCase();
+        if (!seenParts.has(key)) {
+          seenParts.add(key);
+          thinkingParts.push(part);
+        }
+      });
+    };
+
+    if (Array.isArray(safeActivity.thinking)) {
+      safeActivity.thinking.forEach((entry) => {
+        if (typeof entry === 'string') {
+          addThoughtText(entry);
+        } else if (entry && typeof entry === 'object') {
+          addThoughtText(entry.text || entry.summary || entry.content || '');
+        }
+      });
+    }
+
+    if (reasoningDetails) {
+      this.normalizeReasoningDetails(reasoningDetails).forEach((text) => addThoughtText(text));
+    }
+
+    const toolCalls = Array.isArray(safeActivity.toolCalls)
+      ? safeActivity.toolCalls.filter((call) => call && typeof call === 'object')
+      : [];
+    const webSearch = safeActivity.webSearch && Array.isArray(safeActivity.webSearch.results)
+      ? safeActivity.webSearch
+      : null;
+    const codeChanges = Array.isArray(safeActivity.codeChanges) && safeActivity.codeChanges.length > 0
+      ? safeActivity.codeChanges
+      : this.extractCodeChanges(responseText);
+    const durationMs = Number(safeActivity.durationMs) || 0;
+
+    return {
+      thinkingParts,
+      toolCalls,
+      webSearch,
+      codeChanges,
+      durationMs,
+      hasActivity: thinkingParts.length > 0
+        || toolCalls.length > 0
+        || Boolean(webSearch)
+        || codeChanges.length > 0
+    };
+  }
+
+  // Split a model's reasoning into scannable parts/paragraphs
+  splitThoughtParts(value) {
+    const raw = String(value || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) return [];
+
+    const lines = raw
+      .split('\n')
+      .map((line) => line
+        .replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '')
+        .replace(/^#+\s*/, '')
+        .replace(/\*\*(.*?)\*\*/g, '$1')
+        .replace(/`([^`]+)`/g, '$1')
+        .trim())
+      .filter(Boolean);
+
+    const chunks = [];
+    lines.forEach((line) => {
+      if (line.length <= 360) {
+        chunks.push(line);
+        return;
+      }
+      const sentences = line.match(/[^.!?]+[.!?]+(?:\s+|$)|[^.!?]+$/g) || [line];
+      let current = '';
+      sentences.forEach((sentence) => {
+        const piece = sentence.trim();
+        if (!piece) return;
+        if (current && current.length + piece.length + 1 > 320) {
+          chunks.push(current);
+          current = piece;
+        } else {
+          current = current ? `${current} ${piece}` : piece;
+        }
+      });
+      if (current) chunks.push(current);
+    });
+
+    return chunks.slice(0, 28);
+  }
+
+  buildActivitySummary(model) {
+    const parts = [];
+    if (model.thinkingParts.length > 0) {
+      parts.push(model.durationMs > 0
+        ? `Thought for ${this.formatDuration(model.durationMs)}`
+        : 'Thought process');
+    }
+    if (model.webSearch) {
+      parts.push('Searched the web');
+    }
+    const toolSummary = this.summarizeToolCalls(model.toolCalls);
+    if (toolSummary) {
+      parts.push(toolSummary);
+    }
+    if (model.codeChanges.length > 0) {
+      parts.push(`${model.codeChanges.length} code ${model.codeChanges.length === 1 ? 'change' : 'changes'}`);
+    }
+    return parts.join(' · ');
+  }
+
+  formatDuration(ms) {
+    const value = Number(ms) || 0;
+    if (value < 1000) return `${Math.max(1, Math.round(value))}ms`;
+    if (value < 60000) return `${Math.max(1, Math.round(value / 1000))}s`;
+    const minutes = Math.floor(value / 60000);
+    const seconds = Math.round((value % 60000) / 1000);
+    return seconds ? `${minutes}m ${seconds}s` : `${minutes}m`;
+  }
+
+  summarizeToolCalls(calls) {
+    if (!Array.isArray(calls) || calls.length === 0) return '';
+    const commands = calls.filter((call) => call.name === 'run_command').length;
+    const reads = calls.filter((call) => /^read_(?!media)/.test(call.name || '')).length;
+    const lookups = calls.filter((call) => /^(list_|directory_tree|search_files|get_file_info)/.test(call.name || '')).length;
+    const media = calls.filter((call) => call.name === 'read_media_file').length;
+    const known = commands + reads + lookups + media;
+    const others = Math.max(0, calls.length - known);
+
+    const phrases = [];
+    if (commands) phrases.push(`Ran ${commands} command${commands === 1 ? '' : 's'}`);
+    if (reads) phrases.push(`Read ${reads} file${reads === 1 ? '' : 's'}`);
+    if (lookups) phrases.push(`${lookups} filesystem lookup${lookups === 1 ? '' : 's'}`);
+    if (media) phrases.push(`Read ${media} media file${media === 1 ? '' : 's'}`);
+    if (others) phrases.push(`${others} tool call${others === 1 ? '' : 's'}`);
+    return phrases.join(', ');
+  }
+
+  renderActivityPanel(model) {
+    const sections = [];
+    if (model.thinkingParts.length > 0) {
+      sections.push(this.renderThinkingSection(model.thinkingParts));
+    }
+    if (model.webSearch) {
+      sections.push(this.renderWebSearchSection(model.webSearch));
+    }
+    if (model.toolCalls.length > 0) {
+      sections.push(this.renderToolActivitySection(model.toolCalls));
+    }
+    if (model.codeChanges.length > 0) {
+      sections.push(this.renderCodeChangesSection(model.codeChanges));
+    }
+    return sections.join('');
+  }
+
+  renderThinkingSection(parts) {
+    const items = parts.map((part, index) => `
+      <div class="activity-thought-part">
+        <span class="activity-thought-index">${String(index + 1).padStart(2, '0')}</span>
+        <p>${this.escapeHtml(part)}</p>
+      </div>
+    `).join('');
+    return `
+      <section class="activity-section activity-thinking-section">
+        <div class="activity-section-title">Thinking</div>
+        <div class="activity-thought-list">${items}</div>
+      </section>
+    `;
+  }
+
+  renderWebSearchSection(search) {
+    const query = String(search.query || '').trim();
+    const results = search.results.slice(0, 10);
+    const resultRows = results.length > 0
+      ? results.map((result) => {
+          const safeUrl = this.getSafeUrl(result.url);
+          const title = String(result.title || result.url || 'Result');
+          const snippet = String(result.snippet || '');
+          return `
+            <a class="activity-result" href="${this.escapeHtml(safeUrl).replace(/"/g, '&quot;')}" target="_blank" rel="noopener noreferrer" title="${this.escapeHtml(snippet).replace(/"/g, '&quot;')}">
+              <span class="activity-result-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" width="12" height="12">
+                  <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"></circle>
+                  <path d="M3 12H21M12 3C14.5 5.5 15.8 8.6 15.8 12C15.8 15.4 14.5 18.5 12 21C9.5 18.5 8.2 15.4 8.2 12C8.2 8.6 9.5 5.5 12 3Z" stroke="currentColor" stroke-width="2"></path>
+                </svg>
+              </span>
+              <span class="activity-result-title">${this.escapeHtml(title)}</span>
+              <span class="activity-result-domain">${this.escapeHtml(this.getDomain(result.url))}</span>
+            </a>
+          `;
+        }).join('')
+      : '<p class="activity-empty">No search results were returned.</p>';
+
+    return `
+      <section class="activity-section activity-search-section">
+        <div class="activity-section-title">
+          <span class="activity-section-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" width="13" height="13">
+              <circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2"></circle>
+              <path d="M16.5 16.5L21 21" stroke="currentColor" stroke-width="2" stroke-linecap="round"></path>
+            </svg>
+          </span>
+          Searched the web
+        </div>
+        ${query ? `<div class="activity-search-query">“${this.escapeHtml(query)}”</div>` : ''}
+        <div class="activity-results">${resultRows}</div>
+      </section>
+    `;
+  }
+
+  renderToolActivitySection(calls) {
+    const items = calls.map((call) => this.renderToolActivityItem(call)).join('');
+    return `
+      <section class="activity-section activity-tools-section">
+        <div class="activity-section-title">Actions</div>
+        <div class="activity-tool-list">${items}</div>
+      </section>
+    `;
+  }
+
+  renderToolActivityItem(call) {
+    const name = call.name || 'tool';
+    const args = call.arguments && typeof call.arguments === 'object' ? call.arguments : {};
+    const output = call.output == null ? '' : String(call.output);
+    const success = call.success !== false && !output.startsWith('Error');
+    const title = this.getToolTitle(name);
+    const target = this.getToolTarget(name, args);
+    const request = this.formatToolRequest(name, args, call.rawArguments);
+    const duration = call.durationMs > 0
+      ? `<span class="activity-tool-duration">${this.escapeHtml(this.formatDuration(call.durationMs))}</span>`
+      : '';
+    const status = success
+      ? duration
+      : `${duration}<span class="activity-tool-failed">Failed</span>`;
+
+    return `
+      <details class="activity-tool-item${success ? '' : ' failed'}">
+        <summary class="activity-tool-summary">
+          <svg class="activity-tool-chevron" viewBox="0 0 24 24" fill="none" width="12" height="12" aria-hidden="true">
+            <path d="M9 6L15 12L9 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <span class="activity-tool-title">${this.escapeHtml(title)}</span>
+          ${target ? `<span class="activity-tool-target">${this.escapeHtml(target)}</span>` : ''}
+          <span class="activity-tool-status">${status}</span>
+        </summary>
+        <div class="activity-tool-body">
+          ${request ? `<div class="activity-code-block"><div class="activity-code-label">Request</div><pre><code>${this.escapeHtml(request)}</code></pre></div>` : ''}
+          ${output ? `<div class="activity-code-block${success ? '' : ' activity-code-error'}"><div class="activity-code-label">Response</div><pre><code>${this.escapeHtml(output)}</code></pre></div>` : ''}
+        </div>
+      </details>
+    `;
+  }
+
+  getToolTitle(name) {
+    const labels = {
+      run_command: 'Ran a command',
+      list_directory: 'Listed folder',
+      list_directory_with_sizes: 'Listed folder',
+      directory_tree: 'Viewed folder tree',
+      read_file: 'Read file',
+      read_text_file: 'Read file',
+      read_multiple_files: 'Read multiple files',
+      read_media_file: 'Read media file',
+      search_files: 'Searched files',
+      get_file_info: 'Inspected file',
+      list_allowed_directories: 'Checked project folders'
+    };
+    if (labels[name]) return labels[name];
+    return String(name || 'tool').replace(/_/g, ' ').replace(/\b\w/g, (char) => char.toUpperCase());
+  }
+
+  getToolTarget(name, args) {
+    if (name === 'run_command' || !args || typeof args !== 'object') return '';
+    if (Array.isArray(args.paths) && args.paths.length > 0) {
+      const visible = args.paths.slice(0, 2).map(String).join(', ');
+      return args.paths.length > 2 ? `${visible} +${args.paths.length - 2} more` : visible;
+    }
+    const targetPath = args.path || args.directory || '';
+    if (args.pattern && targetPath) return `"${args.pattern}" in ${targetPath}`;
+    if (args.pattern) return String(args.pattern);
+    if (targetPath) return String(targetPath);
+    return '';
+  }
+
+  formatToolRequest(name, args, rawArguments) {
+    if (name === 'run_command') {
+      if (args && typeof args.command === 'string') return args.command;
+      return rawArguments || '';
+    }
+    if (rawArguments && Object.keys(args || {}).length === 0) {
+      return rawArguments;
+    }
+    try {
+      return JSON.stringify(args || {}, null, 2);
+    } catch {
+      return String(args || '');
+    }
+  }
+
+  renderCodeChangesSection(changes) {
+    const items = changes.map((change) => {
+      const filePath = String(change.filePath || 'Proposed changes');
+      const language = String(change.language || 'code');
+      const lineCount = Number(change.lineCount) || String(change.code || '').split('\n').length;
+      return `
+        <details class="activity-code-change">
+          <summary class="activity-code-summary">
+            <span class="activity-code-file">${this.escapeHtml(filePath)}</span>
+            <span class="activity-code-meta">${this.escapeHtml(language)} · +${lineCount} line${lineCount === 1 ? '' : 's'}</span>
+          </summary>
+          <pre class="activity-code-preview"><code>${this.escapeHtml(String(change.code || ''))}</code></pre>
+        </details>
+      `;
+    }).join('');
+
+    return `
+      <section class="activity-section activity-code-section">
+        <div class="activity-section-title">Code changes</div>
+        <div class="activity-code-list">${items}</div>
+      </section>
+    `;
+  }
+
+  // Detect fenced code blocks that are clearly tied to a file path so they can
+  // also appear as compact "Code changes" entries inside the thinking window.
+  extractCodeChanges(text) {
+    if (!text || typeof text !== 'string') return [];
+    const lines = text.replace(/\r\n/g, '\n').split('\n');
+    const changes = [];
+    let index = 0;
+
+    while (index < lines.length) {
+      const fenceMatch = lines[index].match(/^\s*```\s*([\w+-]*)\s*$/);
+      if (!fenceMatch) {
+        index += 1;
+        continue;
+      }
+
+      const language = fenceMatch[1] || 'text';
+      const codeLines = [];
+      let end = index + 1;
+      while (end < lines.length && !/^\s*```\s*$/.test(lines[end])) {
+        codeLines.push(lines[end]);
+        end += 1;
+      }
+      if (end >= lines.length) break;
+
+      const code = codeLines.join('\n');
+      let hint = this.findCodePathHint(lines, index);
+      if (!hint && /^diff$/i.test(language)) {
+        const diffMatch = code.match(/^\+\+\+\s+(?:b\/)?(.+)$/m) || code.match(/^---\s+(?:a\/)?(.+)$/m);
+        if (diffMatch) hint = diffMatch[1].trim();
+      }
+
+      if (hint) {
+        changes.push({
+          filePath: hint,
+          language,
+          code,
+          lineCount: Math.max(1, codeLines.length)
+        });
+      }
+      index = end + 1;
+    }
+
+    return changes;
+  }
+
+  findCodePathHint(lines, fenceIndex) {
+    let inspected = 0;
+    for (let i = fenceIndex - 1; i >= 0 && inspected < 4; i -= 1) {
+      const raw = lines[i].trim();
+      if (!raw) continue;
+      if (/^```/.test(raw)) break;
+      inspected += 1;
+
+      const explicit = raw.match(/(?:file|path|filename|update|create|edit|modified|add(?:ed)?)\s*[:-]\s*[`"']?([^\s`"']+)/i);
+      if (explicit && this.looksLikePath(explicit[1])) {
+        return this.cleanPath(explicit[1]);
+      }
+
+      if (raw.length > 160) continue;
+      const cleaned = raw.replace(/^#{1,6}\s*/, '').replace(/[*_`]/g, '').trim();
+      const tokens = cleaned.match(/(?:[A-Za-z]:)?(?:[\w.-]+\/)+[\w.-]+|[\w.-]+\.(?:jsx?|tsx?|mjs|cjs|css|scss|html|json|md|ya?ml|py|rb|go|rs|java|c|cc|cpp|h|hpp|cs|php|swift|kt|sh|sql|txt)/g) || [];
+      const pathToken = tokens.find((token) => !token.includes('://') && !/^https?:/i.test(token));
+      if (pathToken) {
+        return this.cleanPath(pathToken);
+      }
+    }
+    return '';
+  }
+
+  cleanPath(value) {
+    return String(value || '').replace(/^[`"'([[]+/, '').replace(/[`"'),\]:;]+$/, '');
+  }
+
+  looksLikePath(value) {
+    return /[./\\]/.test(value) || /\.[a-z0-9]{1,8}$/i.test(value);
+  }
+
+  getSafeUrl(value) {
+    try {
+      const parsed = new URL(String(value || ''), window.location.origin);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed.href;
+      }
+    } catch {
+      // Fall through to a non-navigating placeholder.
+    }
+    return '#';
+  }
+
+  getDomain(value) {
+    try {
+      const parsed = new URL(String(value || ''));
+      return parsed.hostname.replace(/^www\./, '') || 'source';
+    } catch {
+      return 'source';
+    }
+  }
+
+  // Create the collapsible thinking / activity window shown above an AI message
+  createReasoningToggle(messageId, reasoningDetails, activity = null, responseText = '') {
+    const model = this.buildActivityModel(reasoningDetails, activity, responseText);
+    if (!model.hasActivity) return null;
+
     const reasoningContainer = document.createElement('div');
     reasoningContainer.className = 'message-reasoning-container';
     reasoningContainer.dataset.messageId = messageId;
 
+    const summary = this.buildActivitySummary(model);
     const toggleButton = document.createElement('button');
     toggleButton.className = 'message-reasoning-toggle';
     toggleButton.type = 'button';
+    toggleButton.setAttribute('aria-expanded', 'false');
     toggleButton.innerHTML = `
-      <span class="reasoning-icon">🧠</span>
+      <span class="reasoning-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" width="15" height="15">
+          <path d="M12 3L13.7 8.3L19 10L13.7 11.7L12 17L10.3 11.7L5 10L10.3 8.3L12 3Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"></path>
+          <path d="M18.6 15.6L19.5 18.1L22 19L19.5 19.9L18.6 22.4L17.7 19.9L15.2 19L17.7 18.1L18.6 15.6Z" fill="currentColor"></path>
+        </svg>
+      </span>
       <span class="reasoning-toggle-text">Show reasoning</span>
-      <svg class="reasoning-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none">
-        <path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+      ${summary ? `<span class="activity-summary">${this.escapeHtml(summary)}</span>` : ''}
+      <svg class="reasoning-chevron" width="12" height="12" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M6 9L12 15L18 9" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path>
       </svg>
     `;
 
     const reasoningPanel = document.createElement('div');
     reasoningPanel.className = 'message-reasoning-panel collapsed';
-    const steps = this.normalizeReasoningDetails(reasoningDetails);
-
-    if (steps.length > 0) {
-      const stepsList = document.createElement('ul');
-      stepsList.className = 'message-reasoning-steps';
-      steps.forEach((step, index) => {
-        const stepItem = document.createElement('li');
-        stepItem.className = 'message-reasoning-step';
-        stepItem.innerHTML = `
-          <span class="step-number">${index + 1}</span>
-          <span class="step-text">${this.escapeHtml(step)}</span>
-        `;
-        stepsList.appendChild(stepItem);
-      });
-      reasoningPanel.appendChild(stepsList);
-    } else {
-      reasoningPanel.innerHTML = '<p class="reasoning-placeholder">No additional reasoning steps available.</p>';
-    }
+    reasoningPanel.innerHTML = this.renderActivityPanel(model);
 
     toggleButton.addEventListener('click', () => {
       const isExpanded = reasoningPanel.classList.contains('expanded');
       if (isExpanded) {
         reasoningPanel.classList.remove('expanded');
         reasoningPanel.classList.add('collapsed');
+        toggleButton.setAttribute('aria-expanded', 'false');
         toggleButton.querySelector('.reasoning-toggle-text').textContent = 'Show reasoning';
         toggleButton.querySelector('.reasoning-chevron').style.transform = 'rotate(0deg)';
       } else {
         reasoningPanel.classList.remove('collapsed');
         reasoningPanel.classList.add('expanded');
+        toggleButton.setAttribute('aria-expanded', 'true');
         toggleButton.querySelector('.reasoning-toggle-text').textContent = 'Hide reasoning';
         toggleButton.querySelector('.reasoning-chevron').style.transform = 'rotate(180deg)';
       }
+      this.updateActiveOutlineItem();
     });
 
     reasoningContainer.appendChild(toggleButton);
@@ -461,7 +1322,7 @@ class UIComponents {
         return `<div class="code-block-container">
           <div class="code-block-header">
             <span class="code-language">${lang.toUpperCase()}</span>
-            <button class="copy-code-btn" onclick="window.uiComponents.copyCodeBlock('${codeId}')" title="Copy Code">
+            <button class="copy-code-btn" data-code-id="${codeId}" onclick="window.uiComponents.copyCodeBlock('${codeId}')" title="Copy Code">
               <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2">
                 <rect x="9" y="9" width="13" height="13" rx="2" ry="2" stroke="white"></rect>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" stroke="white"></path>
@@ -679,20 +1540,11 @@ class UIComponents {
     return div.innerHTML;
   }
 
-  // Mirror AI responses to the notes AI panel
-  mirrorToNotesAI(text) {
-    const aiNotesContent = document.querySelector('.ai-notes-content');
-    if (!aiNotesContent) return;
-
-    const responseDiv = document.createElement('div');
-    responseDiv.className = 'ai-response-item';
-    responseDiv.innerHTML = `
-      <div class="ai-response-content">${this.processAIResponse(text)}</div>
-      <div class="ai-response-timestamp">${new Date().toLocaleString()}</div>
-    `;
-
-    aiNotesContent.appendChild(responseDiv);
-    aiNotesContent.scrollTop = aiNotesContent.scrollHeight;
+  // Mirror AI responses to the notes AI panel when it is visible
+  mirrorToNotesAI() {
+    if (this.currentView === 'notes') {
+      this.loadExistingAIResponses(this.selectedAISession);
+    }
   }
 
   setupReasoningPanel() {
@@ -896,28 +1748,29 @@ class UIComponents {
     notes.forEach((note, index) => {
       console.log('Rendering note:', index, note);
       const noteElement = document.createElement('div');
-      noteElement.className = 'note-item';
+      noteElement.className = 'note-item group relative cursor-pointer rounded-xl border border-white/[0.06] bg-white/[0.025] p-4 transition hover:border-white/[0.12] hover:bg-white/[0.045]';
 
       // Split note text into words and limit to 10 words
-      const words = note.text.split(' ');
+      const rawText = note.text || '';
+      const words = rawText.trim() ? rawText.trim().split(/\s+/) : [];
       const previewText = words.length > 10
         ? words.slice(0, 10).join(' ') + '...'
-        : note.text;
+        : rawText;
 
       // Create indicators based on note content
-      const hasText = note.text && note.text.trim().length > 0;
-      const hasImage = note.imageUrl;
+      const hasText = rawText.trim().length > 0;
+      const hasImage = Boolean(note.imageUrl);
 
       noteElement.innerHTML = `
-        <div class="note-content" title="Click to view full note">${previewText}</div>
-        ${note.imageUrl ? `<img class="note-image" src="${note.imageUrl}" alt="Note image">` : ''}
-        <div class="note-indicators">
+        <div class="note-content mb-2 line-clamp-2 pr-7 text-sm leading-6 text-slate-300" title="Click to view full note">${this.escapeHtml(previewText)}</div>
+        ${note.imageUrl ? `<img class="note-image mb-2 max-h-40 rounded-lg object-contain" src="${note.imageUrl}" alt="Note image">` : ''}
+        <div class="note-indicators flex flex-wrap items-center gap-2 text-[11px] text-slate-500">
           ${hasText ? '<div class="note-indicator">📝 Text</div>' : ''}
           ${hasImage ? '<div class="note-indicator">🖼️ Image</div>' : ''}
         </div>
-        <div class="note-timestamp">${new Date(note.timestamp).toLocaleString()}</div>
-        <div class="note-actions">
-          <button onclick="event.stopPropagation(); window.uiComponents.deleteNote(${index})">🗑️</button>
+        <div class="note-timestamp mt-2 text-[11px] text-slate-600">${new Date(note.timestamp).toLocaleString()}</div>
+        <div class="note-actions absolute right-3 top-3 flex gap-1 opacity-0 transition group-hover:opacity-100">
+          <button type="button" class="rounded-md p-1 text-slate-500 transition hover:bg-white/[0.08] hover:text-slate-200" onclick="event.stopPropagation(); window.uiComponents.deleteNote(${index})" title="Delete note">🗑️</button>
         </div>
       `;
 
@@ -1208,35 +2061,14 @@ class UIComponents {
     if (!codeElement) return;
 
     const code = codeElement.textContent;
-    navigator.clipboard.writeText(code).then(() => {
-      const activeEvent = window.event;
-      const btn = activeEvent?.target?.closest('.copy-code-btn');
-      if (!btn) {
-        return;
-      }
-      const originalText = btn.innerHTML;
-      btn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <polyline points="20,6 9,17 4,12"></polyline>
-      </svg> Copied!`;
-      btn.style.background = 'rgba(80, 250, 123, 0.2)';
-      btn.style.borderColor = 'rgba(80, 250, 123, 0.5)';
-      btn.style.color = '#50fa7b';
-
+    this.copyText(code).then(() => {
+      const btn = document.querySelector(`.copy-code-btn[data-code-id="${codeId}"]`);
+      if (!btn) return;
+      const originalHtml = btn.innerHTML;
+      btn.innerHTML = '<span class="text-[11px]">Copied</span>';
       setTimeout(() => {
-        btn.innerHTML = originalText;
-        btn.style.background = 'rgba(108, 99, 255, 0.1)';
-        btn.style.borderColor = 'rgba(108, 99, 255, 0.3)';
-        btn.style.color = '#6c63ff';
-      }, 2000);
-    }).catch(err => {
-      console.error('Failed to copy code:', err);
-      // Fallback for older browsers
-      const textArea = document.createElement('textarea');
-      textArea.value = code;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
+        btn.innerHTML = originalHtml;
+      }, 1600);
     });
   }
 
@@ -1259,7 +2091,7 @@ class UIComponents {
       });
     });
 
-    // View switcher button events (new KIMI style)
+    // View switcher button events (current UI)
     document.querySelectorAll('.view-switch-button').forEach(button => {
       button.addEventListener('click', (e) => {
         e.preventDefault();

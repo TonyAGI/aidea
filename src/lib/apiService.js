@@ -3,8 +3,9 @@ import OpenAI from 'openai';
 // API Service - Handles OpenRouter API communication
 class ApiService {
   constructor() {
-    this.baseUrl = 'https://openrouter.ai/api/v1/chat/completions';
-    this.apiKey = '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';
+    // Always route requests through the local backend proxy. The OpenRouter key
+    // lives on the server in .env and must never be shipped to the browser.
+    this.baseUrl = '/api/chat';
     this.model = 'qwen/qwen3-235b-a22b:free'; // Default model for T-1
     this.systemPrompt = `
 You are AI<>DEA, a sophisticated virtual assistant designed to provide clear, well-structured, and visually appealing responses that feel premium and professional.
@@ -63,10 +64,6 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
 `;
   }
 
-  setApiKey(apiKey) {
-    this.apiKey = apiKey;
-  }
-
   setModel(model) {
     // Map UI model names to actual API model names
     const modelMapping = {
@@ -92,7 +89,7 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
   }
 
   // Send message with conversation history
-  async sendMessageWithHistory(messageText, chatHistory = [], imageUrl = null, pdfContent = null) {
+  async sendMessageWithHistory(messageText, chatHistory = [], imageUrl = null, pdfContent = null, projectPath = null) {
     try {
       const content = this.prepareMessageContent(messageText, imageUrl, pdfContent);
       const messages = this.buildMessageHistory(chatHistory, content);
@@ -101,13 +98,11 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`,
-          'HTTP-Referer': window.location.origin,
-          'X-Title': 'AI<>DEA'
         },
         body: JSON.stringify({
           messages,
           model: this.model,
+          projectPath: projectPath || null,
         }),
       });
 
@@ -119,7 +114,7 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
           if (errorData.error) {
             errorMessage = `API Error (${response.status}): ${typeof errorData.error === 'string' ? errorData.error : JSON.stringify(errorData.error)}`;
           }
-        } catch (e) {
+        } catch {
           // If response is not JSON, use status text
           errorMessage = `HTTP ${response.status}: ${response.statusText}`;
         }
@@ -132,11 +127,24 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
 
       if (assistantMessage) {
         const normalizedContent = this.normalizeAssistantContent(assistantMessage.content);
+        // Forward structured activity + reasoning so the UI can build the reasoning window.
+        const activity = apiResponse.activity && typeof apiResponse.activity === 'object'
+          ? apiResponse.activity
+          : null;
+        const activityThinking = Array.isArray(activity?.thinking)
+          ? activity.thinking.map((entry) => entry?.text || '').filter(Boolean).join('\n\n')
+          : '';
+        const rawReasoningDetails = assistantMessage.reasoning_details || null;
+        const reasoningText = assistantMessage.reasoning
+          || assistantMessage.reasoning_content
+          || activityThinking
+          || null;
+        const reasoningDetails = rawReasoningDetails || reasoningText;
 
         // Populate reasoning controller if reasoning details exist
-        if (window.reasoningController && assistantMessage.reasoning_details) {
+        if (window.reasoningController && reasoningDetails) {
           window.reasoningController.populateReasoning(
-            assistantMessage.reasoning_details,
+            reasoningDetails,
             apiResponse.id || `msg_${Date.now()}`
           );
         }
@@ -144,7 +152,8 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
         return {
           success: true,
           content: normalizedContent,
-          reasoningDetails: assistantMessage.reasoning_details || null,
+          reasoningDetails,
+          activity,
           usage: apiResponse.usage || null,
           model: apiResponse.model || this.model
         };
@@ -176,7 +185,9 @@ Remember: You are AI<>DEA. Every response should be visually polished, technical
         role: msg.role,
         content: msg.text
       };
-      if (msg.role === 'assistant' && msg.reasoningDetails) {
+      // Only replay OpenRouter's structured reasoning_details array; plain text
+      // reasoning is UI-only and should not be sent back as reasoning_details.
+      if (msg.role === 'assistant' && Array.isArray(msg.reasoningDetails)) {
         messagePayload.reasoning_details = msg.reasoningDetails;
       }
       messages.push(messagePayload);

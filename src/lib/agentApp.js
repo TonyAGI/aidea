@@ -1,4 +1,5 @@
 // Main Agent Application - Coordinates all services and handles main logic
+import { searchService } from './searchService';
 
 // Single, unified initAgentApp function
 export function initAgentApp() {
@@ -11,11 +12,9 @@ export function initAgentApp() {
   return app;
 }
 
-import { searchService } from './searchService';
-
 export class AgentApp {
   constructor() {
-    // Support both old and new KIMI-style selectors
+    // Support both legacy and current UI selectors
     this.messageInput = document.querySelector('.message-input') || document.querySelector('.kimi-input-field');
     this.sendButton = document.querySelector('.send-button') || document.querySelector('.kimi-send');
     this.attachButton = document.querySelector('.attach-button');
@@ -174,37 +173,72 @@ export class AgentApp {
     try {
       // Check if Browser Mode is active
       let searchContext = '';
+      let webSearchActivity = null;
       if (this.browserModeButton && this.browserModeButton.classList.contains('active')) {
-        // Perform search
-        const searchResults = await window.searchService.search(messageText);
-        searchContext = window.searchService.formatResultsForAI(searchResults);
-
-        // Optional: You could append a system message to the UI saying "Searched for..."
-        // For now, we just silently enhance the context
+        // Perform search and keep sources so they can appear in the activity window.
+        const searchResults = await searchService.search(messageText);
+        searchContext = searchService.formatResultsForAI(searchResults);
+        webSearchActivity = {
+          query: messageText,
+          results: Array.isArray(searchResults) ? searchResults : []
+        };
       }
 
-      // Get chat history for context
+      // Get chat history for context. The current user message was just saved
+      // above for display, so drop that last entry and let buildMessageHistory
+      // add the enriched version (with search/attachment context) once.
       const chatHistory = window.storageService.loadChatHistory();
+      const lastSavedMessage = chatHistory[chatHistory.length - 1];
+      const historyForRequest = lastSavedMessage?.role === 'user'
+        && lastSavedMessage.text === userMessage.text
+        && lastSavedMessage.timestamp === userMessage.timestamp
+        ? chatHistory.slice(0, -1)
+        : chatHistory;
+      // Include the locally selected project folder (if any) so the backend can
+      // expose its read-only MCP filesystem tools to the model.
+      const projectPath = localStorage.getItem('selectedProject') || null;
       // Send message to API with history
       const result = await window.apiService.sendMessageWithHistory(
         messageText + searchContext,
-        chatHistory,
+        historyForRequest,
         stagedImageUrl,
-        stagedPdfFile ? stagedPdfFile.content : null
+        stagedPdfFile ? stagedPdfFile.content : null,
+        projectPath
       );
       // Remove 'Thinking...' animation
       window.uiComponents.removeThinkingAnimation();
       if (result.success) {
+        // Merge backend activity with Browser Mode sources, then persist and render it.
+        const activity = result.activity && typeof result.activity === 'object'
+          ? { ...result.activity }
+          : {};
+        if (webSearchActivity) {
+          activity.webSearch = webSearchActivity;
+        }
+        const hasActivity = Boolean(
+          activity.webSearch
+          || (Array.isArray(activity.thinking) && activity.thinking.length > 0)
+          || (Array.isArray(activity.toolCalls) && activity.toolCalls.length > 0)
+          || (Array.isArray(activity.codeChanges) && activity.codeChanges.length > 0)
+        );
         // Create AI response object
         const aiMessage = {
           role: 'assistant',
           text: result.content,
           reasoningDetails: result.reasoningDetails || null,
+          activity: hasActivity ? activity : null,
           timestamp: new Date().toLocaleString()
         };
         // Save to storage and render
         window.storageService.addMessage(aiMessage);
-        window.uiComponents.appendMessage(aiMessage.text, null, null, true, result.reasoningDetails);
+        window.uiComponents.appendMessage(
+          aiMessage.text,
+          null,
+          null,
+          true,
+          aiMessage.reasoningDetails,
+          aiMessage.activity
+        );
       } else {
         // Handle error
         const errorMessage = {
@@ -260,10 +294,6 @@ export class AgentApp {
   }
 
   // API configuration methods
-  setApiKey(apiKey) {
-    window.apiService.setApiKey(apiKey);
-  }
-
   setModel(model) {
     window.apiService.setModel(model);
   }

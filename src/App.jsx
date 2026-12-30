@@ -1,17 +1,11 @@
-import { Route, Routes } from 'react-router-dom';
-import SiteLayout from './components/SiteLayout';
-import Home from './pages/Home';
-import Pricing from './pages/Pricing';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import Agent from './pages/Agent';
 
 function App() {
   return (
     <Routes>
-      <Route element={<SiteLayout />}>
-        <Route path="/" element={<Home />} />
-        <Route path="/pricing" element={<Pricing />} />
-      </Route>
-      <Route path="/agent" element={<Agent />} />
+      <Route path="/" element={<Agent />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }

@@ -1,24 +1,31 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: 'Inter', 'Open Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
 :root {
-  font-family: 'Space Grotesk', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  color: #f4f4f4;
-  background-color: #050505;
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  color: #e2e8f0;
+  background-color: #06070a;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+html,
+body,
+#root {
+  min-height: 100%;
 }
 
 body {
   margin: 0;
   min-height: 100vh;
-  background-color: #050505;
-  color: #f4f4f4;
+  background-color: #06070a;
+  color: #e2e8f0;
 }
 
 a {
@@ -26,11 +33,289 @@ a {
   text-decoration: none;
 }
 
-main {
-  min-height: calc(100vh - 80px);
-  display: block;
-  }
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
 
-.site-main {
-  padding: 0 0 80px;
+select option {
+  background-color: #14161b;
+  color: #e2e8f0;
+}
+
+/* Slim, dark scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(148, 163, 184, 0.22) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.2);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(203, 213, 225, 0.32);
+}
+
+/* Subtle dark ambient backdrop for the app shell */
+.app-shell {
+  background:
+    radial-gradient(circle at 12% -10%, rgba(203, 213, 225, 0.08), transparent 34%),
+    radial-gradient(circle at 88% 112%, rgba(129, 140, 248, 0.08), transparent 38%),
+    linear-gradient(180deg, #090a0d 0%, #06070a 100%);
+}
+
+/* Muted metallic silver chat composer */
+.silver-input-shell {
+  position: relative;
+  background: linear-gradient(
+    135deg,
+    rgba(226, 232, 240, 0.72) 0%,
+    rgba(100, 116, 139, 0.34) 22%,
+    rgba(241, 245, 249, 0.62) 50%,
+    rgba(71, 85, 105, 0.3) 78%,
+    rgba(203, 213, 225, 0.64) 100%
+  );
+  box-shadow:
+    0 18px 45px -18px rgba(0, 0, 0, 0.9),
+    0 0 28px rgba(203, 213, 225, 0.07),
+    inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  transition:
+    box-shadow 0.25s ease,
+    filter 0.25s ease;
+}
+
+.silver-input-shell::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), transparent 38%);
+  opacity: 0.45;
+}
+
+.silver-input-shell:focus-within {
+  box-shadow:
+    0 18px 50px -18px rgba(0, 0, 0, 0.95),
+    0 0 0 1px rgba(226, 232, 240, 0.16),
+    0 0 36px rgba(203, 213, 225, 0.12);
+  filter: brightness(1.03);
+}
+
+/* Active states toggled imperatively by agentApp.js / uiComponents.js */
+.view-switch-button.active {
+  background: linear-gradient(180deg, rgba(226, 232, 240, 0.12), rgba(148, 163, 184, 0.05));
+  color: #f8fafc;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px rgba(226, 232, 240, 0.08);
+}
+
+.browser-mode-button.active {
+  border-color: rgba(226, 232, 240, 0.24);
+  background: rgba(226, 232, 240, 0.1);
+  color: #f8fafc;
+}
+
+.model-button.active {
+  border-color: rgba(226, 232, 240, 0.22);
+  background: rgba(226, 232, 240, 0.08);
+  color: #f8fafc;
+}
+
+.model-button.active svg {
+  transform: rotate(180deg);
+}
+
+.model-dropdown {
+  display: none;
+}
+
+.model-dropdown.show {
+  display: block;
+}
+
+.model-option.active {
+  background: rgba(226, 232, 240, 0.07);
+}
+
+.model-option.active .model-full {
+  color: #f8fafc;
+}
+
+.model-option:hover:not(.disabled) {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tool-button.active {
+  background: rgba(226, 232, 240, 0.12);
+  color: #f8fafc;
+  box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.14);
+}
+
+/* Modern floating outline integrated into the chat window for quick navigation.
+   Collapsed: 1-4 short lines on the right edge. Hover/focus/tap expands the
+   full scrollable list of user questions. */
+.chat-outline.is-empty {
+  display: none !important;
+}
+
+.chat-outline-rail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 7px;
+  padding: 12px 4px 12px 14px;
+  cursor: pointer;
+}
+
+.chat-outline-line {
+  display: block;
+  width: 12px;
+  height: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.34);
+  cursor: pointer;
+  transition:
+    width 0.18s ease,
+    background 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.chat-outline-line:hover {
+  width: 18px;
+  background: rgba(226, 232, 240, 0.8);
+}
+
+.chat-outline-line.active {
+  width: 18px;
+  background: #8fb8ff;
+  box-shadow: 0 0 10px rgba(143, 184, 255, 0.38);
+}
+
+.chat-outline-popover {
+  position: absolute;
+  /* Touch the rail edge so moving the pointer from the lines into the
+     popover never crosses a gap (which would collapse the hover state). */
+  right: 100%;
+  top: 50%;
+  width: 300px;
+  max-width: min(300px, calc(100vw - 96px));
+  max-height: min(340px, 58vh);
+  padding: 6px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 14px;
+  background: rgba(17, 19, 24, 0.96);
+  box-shadow:
+    0 18px 50px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  backdrop-filter: blur(18px);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(-50%) translateX(6px);
+  transition:
+    opacity 0.16s ease,
+    transform 0.16s ease,
+    visibility 0.16s ease;
+}
+
+.chat-outline:hover .chat-outline-popover,
+.chat-outline:focus-within .chat-outline-popover,
+.chat-outline.open .chat-outline-popover {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(-50%) translateX(0);
+}
+
+.chat-outline-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #9aa3b2;
+  font-size: 12.5px;
+  line-height: 1.45;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    color 0.18s ease,
+    background 0.18s ease;
+}
+
+.chat-outline-item:hover {
+  color: #f1f5f9;
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.chat-outline-item.active {
+  color: #8fb8ff;
+}
+
+.chat-outline-item.active:hover {
+  color: #b7d4ff;
+}
+
+.chat-outline-text {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-outline-dash {
+  flex-shrink: 0;
+  width: 10px;
+  height: 1.5px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.32);
+  transition:
+    width 0.18s ease,
+    background 0.18s ease;
+}
+
+.chat-outline-item:hover .chat-outline-dash {
+  background: rgba(203, 213, 225, 0.55);
+}
+
+.chat-outline-item.active .chat-outline-dash {
+  width: 14px;
+  background: #8fb8ff;
+}
+
+.user-message {
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.user-message.outline-target {
+  border-color: rgba(226, 232, 240, 0.35);
+  box-shadow:
+    0 0 0 1px rgba(226, 232, 240, 0.12),
+    0 0 26px rgba(203, 213, 225, 0.12);
 }
